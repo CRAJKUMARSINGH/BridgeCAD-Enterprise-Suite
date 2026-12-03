@@ -125,3 +125,26 @@ def test_manifest_declares_which_sheets_are_scaffolds():
     assert set(manifest["scaffold_sheets"]) == set(SCAFFOLD), (
         "manifest scaffold list disagrees with sheets.spec.json"
     )
+
+
+def test_bundle_sheet_review_distinguishes_scaffold_and_withheld(tmp_path):
+    import json
+    from zipfile import ZipFile
+
+    from bridgecad_export.bundler import create_bundle
+
+    delivered = [
+        tmp_path / f"GAD_{stem}.dxf"
+        for stem in ("Sheet2_LongSection", "Sheet5_PierAbutment", "Sheet5A_PierEnlarged")
+    ]
+    for path in delivered:
+        path.write_bytes(b"test file")
+    project = contract.make_project("simple_12m")
+    bundle = create_bundle(tmp_path, "GAD", {"dxf": delivered}, project=project)
+    with ZipFile(bundle) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    by_sheet = {row["sheet"]: row["verdict"] for row in manifest["sheet_review"]}
+    assert len(by_sheet) == 11
+    assert by_sheet["2"] == by_sheet["5A"] == "scaffold"
+    assert by_sheet["4"] == "withheld"
+    assert by_sheet["5"] == "review required"

@@ -9,6 +9,7 @@ Run:
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import zipfile
@@ -711,6 +712,8 @@ elif selected == "📦 Export Bundle":
                 scale_denom=scale,
             )
             zip_bytes = bundle.read_bytes()
+            with zipfile.ZipFile(bundle) as archive:
+                bundle_manifest = json.loads(archive.read("manifest.json"))
 
             # Phase 3 §1 — include the 7-sheet detailed package in the ZIP
             if want_phase2:
@@ -742,6 +745,10 @@ elif selected == "📦 Export Bundle":
 
         size_kb = len(zip_bytes) // 1024
         st.success(f"✅ Bundle ready! {size_kb} KB")
+        st.caption(bundle_manifest["review_label"])
+        st.table(bundle_manifest.get("sheet_review", []))
+        for stage, detail in bundle_manifest.get("failed_stages", {}).items():
+            st.warning(f"{stage}: {detail}")
         st.download_button(
             "⬇ Download ZIP Bundle",
             data=zip_bytes,

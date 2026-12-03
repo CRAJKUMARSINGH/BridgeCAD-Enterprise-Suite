@@ -69,6 +69,24 @@ def create_bundle(
         manifest["contents"][category] = [p.name for p in paths]
         all_files.extend(paths)
 
+    if project is not None:
+        from bridgecad_draw.booklet import SHEET_MANIFEST
+
+        delivered = {path.name for path in results.get("dxf", []) if path.is_file()}
+        scaffold = set(manifest.get("scaffold_sheets", []))
+        review = []
+        detail_keys = {"5A": "sheet5A_pier_enlarged", "5B": "sheet5B_abutment_enlarged"}
+        for sheet, module, stem, _, _ in SHEET_MANIFEST:
+            key = detail_keys.get(sheet, module)
+            if f"{prefix}_{stem}.dxf" not in delivered:
+                verdict = "withheld"
+            elif key in scaffold:
+                verdict = "scaffold"
+            else:
+                verdict = "review required"
+            review.append({"sheet": sheet, "name": key, "verdict": verdict})
+        manifest["sheet_review"] = review
+
     with zipfile.ZipFile(bundle_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for fp in all_files:
             if fp.exists():

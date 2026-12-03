@@ -59,6 +59,50 @@ def test_changing_units_rescales_displayed_value(sheet5):
     assert ds.displayed_value(d, doc) == pytest.approx(in_m * 1000)
 
 
+@pytest.mark.parametrize(
+    ("caption", "expected_factor"),
+    [
+        ("SCALE: 1:40", 0.04),
+        ("SCALE: 1:40 (V.E.=2.10x)", None),
+        ("SCALE: H 1:40 V 1:20", None),
+        ("PLAN VIEW / SCALE: 1:40", None),
+        ("SCALE: 1:40 (ESTIMATED)", None),
+        ("SCALE: NTS", None),
+    ],
+)
+def test_native_dimension_caption_boundary(tmp_path, caption, expected_factor):
+    from bridgecad_draw.booklet import _apply_native_dims
+
+    path = tmp_path / "scale.dxf"
+    doc = ezdxf.new()
+    space = doc.modelspace()
+    space.add_text(caption)
+    space.add_linear_dim(base=(0, 4), p1=(0, 0), p2=(20, 0), text="AUTHORED").render()
+    doc.saveas(path)
+
+    _apply_native_dims(path, None)
+
+    reopened = ezdxf.readfile(path)
+    dim = reopened.modelspace().query("DIMENSION")[0]
+    if expected_factor is None:
+        assert dim.dxf.text == "AUTHORED"
+        assert not reopened.dimstyles.has_entry("BRIDGE_DIM")
+    else:
+        assert dim.dxf.text == "<>"
+        assert reopened.dimstyles.get("BRIDGE_DIM").dxf.dimlfac == pytest.approx(expected_factor)
+
+
+def test_titleblock_marks_an_overlong_scale_label():
+    from bridgecad_draw.titleblocks import draw_title_block
+
+    space = ezdxf.new().modelspace()
+    scale = "H 1:123456789 V 1:987654321 " + "(MULTIPLE VIEW SCALES) " * 4
+    draw_title_block(space, scale_str=scale)
+    displayed = next(t.dxf.text for t in space.query("TEXT") if t.dxf.text.startswith("SCALE:"))
+    assert displayed.endswith("...")
+    assert ("SCALE: " + scale).startswith(displayed[:-3])
+
+
 def test_packaged_native_dimensions_follow_the_drawn_scale(project, tmp_path):
     from bridgecad_draw.booklet import generate_package
 

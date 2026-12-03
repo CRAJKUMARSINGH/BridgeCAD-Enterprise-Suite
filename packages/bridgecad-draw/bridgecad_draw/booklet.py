@@ -106,7 +106,12 @@ def resolve_sheet(sheet: str) -> tuple[str, str, str, int | None, str | None] | 
 
 
 def _apply_native_dims(path: Path, scale_denom: int | None) -> None:
-    """Apply a measured style when a single scale is known for the sheet."""
+    """Convert only a plain single-scale caption or an explicit known scale.
+
+    Mixed-axis, suffixed, and embedded captions retain their authored labels.
+    In particular, a vertical exaggeration suffix does not establish a scale
+    that applies to every dimension on the sheet.
+    """
     try:
         import ezdxf
 

@@ -34,3 +34,28 @@ def test_conflicting_span_counts_withhold_full_export(tmp_path, selection_count,
     assert result.exit_code == 1
     assert "Conflicting span counts" in result.output
     assert not output.exists()
+
+@pytest.mark.parametrize(
+    "sheet, field",
+    [
+        ("GEOMETRY_INPUT", "carriageway_width_m"),
+        ("HYDRAULIC_DATA", "design_discharge_cumecs"),
+    ],
+)
+def test_strict_export_rejects_defaulted_values(tmp_path, sheet, field):
+    workbook = write_excel(_build_project(), tmp_path / "submission.xlsx")
+    book = load_workbook(workbook)
+    cell = next(row[1] for row in book[sheet].iter_rows(max_col=2) if row[0].value == field)
+    cell.value = None
+    book.save(workbook)
+    book.close()
+    assert read_excel(workbook) is not None
+
+    output = tmp_path / "export"
+    result = CliRunner().invoke(
+        app, ["export", "all", str(workbook), "-o", str(output), "--strict-inputs"]
+    )
+    assert result.exit_code == 1
+    assert f"{sheet}!{cell.coordinate}" in result.output
+    assert field in result.output
+    assert not output.exists()

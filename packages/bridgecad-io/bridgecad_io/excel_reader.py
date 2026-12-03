@@ -622,7 +622,7 @@ def _legacy_kwargs(wb: Any, t: Any) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 
-def read_excel(path: str | Path) -> BridgeProject:
+def read_excel(path: str | Path, *, strict: bool = False) -> BridgeProject:
     """Parse a BridgeCAD Excel workbook and return a BridgeProject.
 
     The canonical input is a 14-sheet workbook (see ``docs/excel-contract.md``).
@@ -678,6 +678,12 @@ def read_excel(path: str | Path) -> BridgeProject:
         if key:
             sheet_map[key] = ws
 
+    if strict and not sheet_map:
+        raise ExcelParseError(
+            "Strict export requires a canonical workbook. Legacy import is available for preview.",
+            file=path,
+        )
+
     kwargs: dict[str, Any] = {}
     if sheet_map:
         # Parse each found sheet; fall back to empty dict for missing ones
@@ -693,6 +699,32 @@ def read_excel(path: str | Path) -> BridgeProject:
             else:
                 logger.info("Sheet %s not found in workbook — using defaults", sid)
                 parsed[sid] = {}
+
+        if strict:
+            required = [("S03", "carriageway_width_m")]
+            category = parsed["S02"].get("bridge_category")
+            dry_categories = {"ROB", "MAJOR_ROB_RAIL_OVER_BRIDGE", "FOB", "FLYOVER", "INTERCHANGE_RAMP"}
+            declares_water = parsed["S08"].get("water_source_type") is not None
+            if declares_water or getattr(category, "name", None) not in dry_categories:
+                required.append(("S08", "design_discharge_cumecs"))
+            missing = []
+            for sid, field in required:
+                value = parsed[sid].get(field)
+                if isinstance(value, Decimal) and value.is_finite() and value > 0:
+                    continue
+                ws = sheet_map.get(sid)
+                cell = next(
+                    (row[1].coordinate for row in ws.iter_rows(max_col=2)
+                     if str(row[0].value).strip().lower().replace(" ", "_") == field),
+                    None,
+                ) if ws is not None else None
+                location = f"{ws.title}!{cell}" if cell else sid
+                missing.append(f"{location} ({field})")
+            if missing:
+                raise ExcelParseError(
+                    "Strict input requires a positive submitted value at " + ", ".join(missing),
+                    file=path,
+                )
 
         selection_count = parsed["S02"].get("span_count")
         geometry_count = parsed["S03"].get("span_count")

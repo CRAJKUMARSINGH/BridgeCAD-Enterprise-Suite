@@ -69,7 +69,7 @@ app.add_typer(template_app, name="template")
 # ---------------------------------------------------------------------------
 
 
-def _load_project(xlsx: Path):
+def _load_project(xlsx: Path, *, strict: bool = False):
     """Load an Excel workbook into a BridgeProject."""
     from pydantic import ValidationError
     from rich.text import Text
@@ -78,7 +78,7 @@ def _load_project(xlsx: Path):
     from bridgecad_io.exceptions import ExcelParseError
 
     try:
-        return read_excel(xlsx)
+        return read_excel(xlsx, strict=strict)
     except (ExcelParseError, ValidationError) as exc:
         console.print(Text(f"Invalid workbook: {exc}", style="red"))
         raise typer.Exit(1) from exc
@@ -356,13 +356,14 @@ def export_all_cmd(
     scale: int | None = typer.Option(
         None, "--scale", "-s", help="Plot scale denominator (omit for standard per-sheet scales)"
     ),
+    strict_inputs: bool = typer.Option(False, "--strict-inputs", help="Require submitted width and applicable design discharge"),
 ) -> None:
-    """Full export: 8-sheet DXF + BOQ (xlsx+csv) + QA HTML → ZIP bundle."""
+    """Full export: DXF package + BOQ + QA HTML → ZIP bundle."""
     if not input_file.exists():
         console.print(f"[red]Not found: {input_file}[/]")
         raise typer.Exit(1)
     with console.status("Loading workbook …"):
-        project = _load_project(input_file)
+        project = _load_project(input_file, strict=strict_inputs)
     with console.status("Running full export pipeline …"):
         from bridgecad_export.orchestrator import export_all
 

@@ -694,6 +694,36 @@ def read_excel(path: str | Path) -> BridgeProject:
                 logger.info("Sheet %s not found in workbook — using defaults", sid)
                 parsed[sid] = {}
 
+        selection_count = parsed["S02"].get("span_count")
+        geometry_count = parsed["S03"].get("span_count")
+        geometry_fields = _sheet_to_dict(sheet_map["S03"]) if "S03" in sheet_map else {}
+        geometry_has_spans = any(
+            key in ("span_count", "span_lengths_m") or key.startswith("span_length_")
+            for key in geometry_fields
+        )
+        if (
+            geometry_has_spans
+            and selection_count is not None
+            and geometry_count is not None
+            and selection_count != geometry_count
+        ):
+            references = []
+            for sid, count in (("S02", selection_count), ("S03", geometry_count)):
+                ws = sheet_map[sid]
+                cells = [
+                    row[1].coordinate for row in ws.iter_rows(max_col=2)
+                    if str(row[0].value).strip().lower().replace(" ", "_") == "span_count"
+                    and row[1].value is not None and str(row[1].value).strip()
+                ]
+                location = f"{ws.title}!{cells[-1]}" if cells else f"{ws.title}.span_count"
+                references.append(f"{location} = {count}")
+            raise ExcelParseError(
+                f"Conflicting span counts ({'; '.join(references)})",
+                file=path,
+                field="span_count",
+                suggestion="Make the selection and geometry span counts agree.",
+            )
+
         # Build BridgeProject kwargs, stripping None values so Pydantic defaults apply
         for sid, model_key in _MODEL_KEYS.items():
             sheet_data = {k: v for k, v in parsed[sid].items() if v is not None}

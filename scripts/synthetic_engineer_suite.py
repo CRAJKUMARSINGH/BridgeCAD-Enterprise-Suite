@@ -242,6 +242,7 @@ def run_case(task):
 
     from bridgecad_core.validation import run_all
     from bridgecad_io import read_excel
+    from bridgecad_io.exceptions import ExcelParseError
 
     run_id, level, index = task
     engineer = f"{level[:3].upper()}-{index:03d}"
@@ -293,6 +294,10 @@ def run_case(task):
                 "geometry_span_count": project.geometry_input.span_count,
                 "hydraulic_discharge": str(project.hydraulic_data.design_discharge_cumecs),
             }
+        except ExcelParseError as exc:
+            flags.append("Workbook rejected by input reconciliation")
+            record["schema_errors"] = [{"loc": [exc.field or "workbook"], "msg": exc.message}]
+            write_json(output / "validation.json", {"build": BUILD, "schema_errors": record["schema_errors"]})
         except ValidationError as exc:
             flags.append("Workbook rejected by schema validation")
             record["schema_errors"] = exc.errors(include_url=False)

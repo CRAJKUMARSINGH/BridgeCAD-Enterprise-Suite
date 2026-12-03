@@ -94,6 +94,16 @@ def test_printed_scale_matches_the_geometry(tmp_path):
     )
 
 
+def test_title_block_records_both_complete_scales(tmp_path):
+    import re
+
+    doc, _ = _render(tmp_path, v_exag=2.15)
+    match = re.fullmatch(r"H Scale (1:\d+)\s+V Scale (1:\d+(?:\.\d+)?)\s+\(V\.E\.=.+\)", _caption(doc))
+    assert match is not None
+    horizontal, vertical = match.groups()
+    assert f"SCALE: H {horizontal}  V {vertical}" in _texts(doc)
+
+
 def test_caption_agrees_with_the_shared_fit(tmp_path):
     """The rung printed is the one ``choose_fit`` would pick for this view."""
     doc, project = _render(tmp_path)

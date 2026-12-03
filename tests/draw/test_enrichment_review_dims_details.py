@@ -59,6 +59,28 @@ def test_changing_units_rescales_displayed_value(sheet5):
     assert ds.displayed_value(d, doc) == pytest.approx(in_m * 1000)
 
 
+def test_packaged_native_dimensions_follow_the_drawn_scale(project, tmp_path):
+    from bridgecad_draw.booklet import generate_package
+
+    sheets = generate_package(project, tmp_path)
+    plan = ezdxf.readfile(next(path for path in sheets if path.name.endswith("_Sheet1_Plan.dxf")))
+    captions = [
+        text.dxf.text for text in plan.modelspace().query("TEXT")
+        if text.dxf.text.startswith("SCALE: 1:")
+    ]
+    assert len(captions) == 1
+    scale = int(captions[0].rsplit(":", 1)[1])
+    assert scale != 100  # This fixture reproduces the former fixed-factor error.
+    assert plan.dimstyles.get("BRIDGE_DIM").dxf.dimlfac == pytest.approx(scale / 1000)
+
+    longitudinal = ezdxf.readfile(next(
+        path for path in sheets if path.name.endswith("_Sheet2_LongSection.dxf")
+    ))
+    dimensions = list(longitudinal.modelspace().query("DIMENSION"))
+    assert dimensions
+    assert all(dim.dxf.dimstyle != "BRIDGE_DIM" for dim in dimensions)
+
+
 # ── Enlarged details ─────────────────────────────────────────────────────
 @pytest.mark.parametrize("part", ["pier", "abutment"])
 def test_enlarged_sheet_is_larger_scale_than_sheet5(project, tmp_path, part):

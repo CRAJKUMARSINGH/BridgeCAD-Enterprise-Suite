@@ -214,3 +214,7 @@ artifacts/browser_check/
 smoke_output_simple_12m/
 my_bridge.xlsx
 test_sample_output.dxf
+
+# Local engineer testing and design case evidence
+/outputs/????-??-??_??????_IST_*/
+/outputs/.synthetic-pip/

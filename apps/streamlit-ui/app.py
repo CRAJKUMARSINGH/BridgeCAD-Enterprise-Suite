@@ -12,6 +12,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
 import streamlit as st
@@ -73,7 +74,7 @@ st.divider()
 
 # ── Helper: load project from uploaded file ────────────────────────────────
 @st.cache_data(show_spinner=False)
-def _load_project_bytes(data: bytes):
+def _read_project_bytes(data: bytes):
     from bridgecad_io.excel_reader import read_excel
 
     with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
@@ -83,6 +84,18 @@ def _load_project_bytes(data: bytes):
         return read_excel(tmp)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _load_project_bytes(data: bytes):
+    from pydantic import ValidationError
+
+    from bridgecad_io.exceptions import ExcelParseError
+
+    try:
+        return _read_project_bytes(data)
+    except (ExcelParseError, ValidationError) as exc:
+        st.error(f"Invalid workbook: {exc}")
+        st.stop()
 
 
 def _upload_widget(key: str = "xl_upload"):
@@ -304,29 +317,29 @@ elif selected == "📐 Drawing Gen":
                     st.warning(f"PNG preview failed (DXF still available): {e}")
 
             if sheets is not None:
-                zip_buf = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-                with zipfile.ZipFile(zip_buf.name, "w", zipfile.ZIP_DEFLATED) as zf:
-                    for s in sheets:
-                        zf.write(s, s.name)
-                    for p_ in png_files:
-                        zf.write(p_, p_.name)
-                zip_bytes = Path(zip_buf.name).read_bytes()
+                sheet_sizes = [(sheet.name, sheet.stat().st_size) for sheet in sheets]
+                png_previews = [(png.stem, png.read_bytes()) for png in png_files]
+                with BytesIO() as zip_buf:
+                    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                        for path in [*sheets, *png_files]:
+                            zf.write(path, path.name)
+                    zip_bytes = zip_buf.getvalue()
 
         if sheets is not None:
-            st.success(f"✅ {len(sheets)} sheets generated!")
-            total_kb = sum(s.stat().st_size for s in sheets) // 1024
+            st.success(f"✅ {len(sheet_sizes)} sheets generated!")
+            total_kb = sum(size for _, size in sheet_sizes) // 1024
             st.metric("Total DXF size", f"{total_kb} KB")
             import pandas as pd
             st.dataframe(
                 pd.DataFrame(
-                    [{"Sheet": s.name, "Size KB": s.stat().st_size // 1024} for s in sheets]
+                    [{"Sheet": name, "Size KB": size // 1024} for name, size in sheet_sizes]
                 )
             )
-            if png_files:
+            if png_previews:
                 st.subheader("Preview (Sheets 1–4)")
                 cols = st.columns(2)
-                for i, p_ in enumerate(png_files):
-                    cols[i % 2].image(str(p_), use_container_width=True, caption=p_.stem)
+                for i, (name, data) in enumerate(png_previews):
+                    cols[i % 2].image(data, use_container_width=True, caption=name)
             st.download_button(
                 "⬇ Download DXF Package (ZIP)",
                 data=zip_bytes,

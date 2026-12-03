@@ -71,9 +71,17 @@ app.add_typer(template_app, name="template")
 
 def _load_project(xlsx: Path):
     """Load an Excel workbook into a BridgeProject."""
-    from bridgecad_io.excel_reader import read_excel
+    from pydantic import ValidationError
+    from rich.text import Text
 
-    return read_excel(xlsx)
+    from bridgecad_io.excel_reader import read_excel
+    from bridgecad_io.exceptions import ExcelParseError
+
+    try:
+        return read_excel(xlsx)
+    except (ExcelParseError, ValidationError) as exc:
+        console.print(Text(f"Invalid workbook: {exc}", style="red"))
+        raise typer.Exit(1) from exc
 
 
 def _resolve_output(output: Path | None, _suffix: str) -> Path:

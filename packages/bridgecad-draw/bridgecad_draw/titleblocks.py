@@ -157,8 +157,12 @@ def draw_title_block(
 
     # ── Row 2: scale / client ────────────────────────────────────────────────
     r2y, r2h = ys[2], row_h[2]
-    _cell(tb_x0, r2y, 55, r2h, f"SCALE: {scale_str}", th=2.8)
-    _cell(tb_x0 + 55, r2y, _TB_W - 55, r2h, f"CLIENT: {client}", th=2.8)
+    scale_label = f"SCALE: {scale_str}"
+    scale_cell_w = 55.0
+    if _clip(scale_label, scale_cell_w - 3.0, 2.8) != scale_label:
+        scale_cell_w = 90.0
+    _cell(tb_x0, r2y, scale_cell_w, r2h, scale_label, th=2.8)
+    _cell(tb_x0 + scale_cell_w, r2y, _TB_W - scale_cell_w, r2h, f"CLIENT: {client}", th=2.8)
 
     # ── Row 3: consultant ────────────────────────────────────────────────────
     r3y, r3h = ys[3], row_h[3]

@@ -313,7 +313,7 @@ def _draw_long_section(
         approved_by=getattr(pm, "approved_by", "") or "",
         client=getattr(getattr(pm, "client", None), "name", "") or "",
         consultant=getattr(getattr(pm, "consultant", None), "name", "") or "",
-        scale_str=f"{fit.scale_str} H   1:{v_denom} V  (V.E.={v_eff:.2f}x)",
+        scale_str=f"H {fit.scale_str}  V 1:{v_denom}",
         sheet_no="2",
         total_sheets="9",
     )

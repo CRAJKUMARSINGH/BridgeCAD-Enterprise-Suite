@@ -16,15 +16,15 @@ Sheet manifest:
 
 EP-2026-12 changes (applied):
   • Sheets 5A and 5B added to the manifest.
-  • After every sheet is generated, ``dim_style.apply_native_dimensions`` is
-    called to convert all DIMENSION entities to measured ``"<>"`` text with the
-    correct ``DIMLFAC`` for the sheet's scale.  Sheets with no DIMENSION
-    entities (count = 0) are written back unchanged.
+  • Single-scale sheets use native dimensions with the conversion factor
+    derived from the scale printed on the sheet. Mixed-scale and schematic
+    sheets retain the dimensions supplied by their generators.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -36,11 +36,7 @@ logger = logging.getLogger(__name__)
 # per-sheet trace stays available at -v.
 _missing_dep_warned = False
 
-# Fall-back scale denominator used by the native-dimension pass for sheets that
-# resolve their own rung at generate time and do not expose it.  1:100 is
-# conservative: it errs on the side of a larger DIMLFAC (displayed value is
-# slightly too large) rather than a smaller one (text would read mm instead of m).
-_FALLBACK_SCALE = 100
+_SINGLE_SCALE_CAPTION = re.compile(r"SCALE:\s*1\s*:\s*([1-9]\d*)", re.IGNORECASE)
 
 
 class PackageGenerationError(RuntimeError):
@@ -110,20 +106,27 @@ def resolve_sheet(sheet: str) -> tuple[str, str, str, int | None, str | None] | 
 
 
 def _apply_native_dims(path: Path, scale_denom: int | None) -> None:
-    """Post-process a generated DXF: convert all DIMENSIONs to measured text.
-
-    Reads the file, applies ``dim_style.apply_native_dimensions``, and
-    overwrites.  If ezdxf or dim_style is unavailable the file is left as-is
-    (no exception propagated — the sheet itself is valid; only dimension text
-    quality degrades).
-    """
+    """Apply a measured style when a single scale is known for the sheet."""
     try:
         import ezdxf
+
         from .dim_style import DimStyleConfig, apply_native_dimensions
 
-        sc = scale_denom if (scale_denom and scale_denom > 1) else _FALLBACK_SCALE
         doc = ezdxf.readfile(str(path))
-        n = apply_native_dimensions(doc, DimStyleConfig(units="m", decimals=3), sc)
+        modelspace = doc.modelspace()
+        if not modelspace.query("DIMENSION"):
+            return
+        if scale_denom is None:
+            captions = [
+                entity.dxf.text.strip() for entity in modelspace.query('TEXT')
+                if entity.dxf.text.strip().upper().startswith("SCALE:")
+            ]
+            scale = _SINGLE_SCALE_CAPTION.fullmatch(captions[0]) if len(captions) == 1 else None
+            if scale is None:
+                logger.info("Authored dimension labels retained on %s (no single title scale)", path.name)
+                return
+            scale_denom = int(scale.group(1))
+        n = apply_native_dimensions(doc, DimStyleConfig(units="m", decimals=3), scale_denom)
         if n:
             doc.saveas(str(path))
             logger.debug("Native dims applied to %s: %d entities converted", path.name, n)
@@ -180,8 +183,8 @@ def generate_package(
                 p = mod.generate(project, out_path, part=part)
             else:
                 p = mod.generate(project, out_path, scale_denom=sc)
-            # EP-2026-12: convert hard-typed dim text to measured "<>" after generation
-            _apply_native_dims(p, sc)
+            # Generators can fit the drawing to a different scale or use two axes.
+            _apply_native_dims(p, None)
             results.append(p)
             logger.info(
                 "Sheet %s (%s) → %s  (%d KB)", sheet_id, stem, p.name, p.stat().st_size // 1024

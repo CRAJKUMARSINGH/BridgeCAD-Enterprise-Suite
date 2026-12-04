@@ -82,6 +82,32 @@ def test_270m_fits_a_ladder_rung_without_breaking(tmp_path):
     assert denom != 500, "the 270 m section must fit a rung coarser than the ladder end"
 
 
+def test_production_supports_and_water_datums_follow_input(tmp_path):
+    from decimal import Decimal
+    import re
+
+    project = contract.make_project("blank", nspan=3, span_m=12.0)
+    project.geometry_input.span_lengths_m = [Decimal("12"), Decimal("18"), Decimal("15")]
+    project.hydraulic_data.hfl_m = Decimal("104.5")
+    project.hydraulic_data.lwl_m = Decimal("99.2")
+    output = S2.generate(project, tmp_path / "section.dxf", scale_denom=100)
+    doc = ezdxf.readfile(output)
+    hfl = max(_h_lines(doc, "CIVIL-HFL"), key=lambda e: e.dxf.end.x - e.dxf.start.x)
+    lwl = max(_h_lines(doc, "CIVIL-LWL"), key=lambda e: e.dxf.end.x - e.dxf.start.x)
+    match = re.search(r"V Scale 1:(\d+(?:\.\d+)?)", _caption(doc))
+    assert match is not None
+    vertical_factor = float(match[1]) / 1000
+    assert (hfl.dxf.start.y - lwl.dxf.start.y) * vertical_factor == pytest.approx(5.3, abs=0.001)
+
+    outlines = doc.modelspace().query('LWPOLYLINE[layer=="SUB-PIER"]')
+    deck_origin = hfl.dxf.end.x - 450.0  # 45 m at 1:100, measured back from the far support.
+    centres = set()
+    for outline in outlines:
+        xs = [float(x) for x, _ in outline.get_points("xy")]
+        centres.add(round(((min(xs) + max(xs)) / 2 - deck_origin) / 10, 3))
+    assert centres == {12.0, 30.0}
+
+
 def test_printed_scale_matches_the_geometry(tmp_path):
     """The deck line is drawn at exactly 1000/denom mm per metre — no drift."""
     doc, _ = _render(tmp_path)

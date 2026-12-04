@@ -190,6 +190,12 @@ def generate_package(
                 p = mod.generate(project, out_path, scale_denom=sc)
             # Generators can fit the drawing to a different scale or use two axes.
             _apply_native_dims(p, None)
+            # Write barrier: a returned path must name a real, non-empty DXF
+            # before it enters the package — callers stat() these paths
+            # immediately and a vanished/empty sheet must fail here, loudly,
+            # instead of surfacing later as a FileNotFoundError.
+            if not p.is_file() or p.stat().st_size == 0:
+                raise RuntimeError(f"generator returned missing/empty file: {p}")
             results.append(p)
             logger.info(
                 "Sheet %s (%s) → %s  (%d KB)", sheet_id, stem, p.name, p.stat().st_size // 1024

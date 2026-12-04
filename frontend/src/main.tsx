@@ -127,6 +127,7 @@ function App() {
   const hiddenLayers = useMemo(() => hiddenLayersFor(hiddenGroups), [hiddenGroups]);
 
   const sheet = findSheet(sheetIndex);
+  const hasLocalDxf = sheetIndex === 4 || sheetIndex === 5;
   const ctx = { project, detail: liveDetail, theme, hiddenLayers };
   const sheetWidth = sheetIndex === 1 ? 1200 : 841;
   const sheetOrdinal = SHEETS.findIndex((s) => s.index === sheetIndex) + 1;
@@ -153,9 +154,12 @@ function App() {
     fetch("/api/health", { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Backend unavailable");
-        return response.json() as Promise<{ mode?: string }>;
+        return response.json() as Promise<{ mode?: string; python?: string }>;
       })
-      .then((payload) => setBackend(payload.mode === "demo" ? "demo" : "online"))
+      .then((payload) => {
+        if (payload.mode === "demo") setBackend("demo");
+        else setBackend(payload.python === "online" ? "online" : "offline");
+      })
       .catch((error: unknown) => {
         if ((error as { name?: string })?.name === "AbortError") return;
         setBackend("offline");
@@ -222,6 +226,7 @@ function App() {
 
   async function generateDrawing(event: FormEvent) {
     event.preventDefault();
+    if (backend === "demo") return;
     if (!selectedFile) {
       setNotice("Choose an .xlsx parameter workbook first.");
       return;
@@ -286,6 +291,8 @@ function App() {
   }
 
   function downloadLocalDxf() {
+    if (!hasLocalDxf) return;
+
     // B01 — build from the same canonical detail the sheet previews.
     const built = sheetIndex === 4 ? buildSheet4(liveDetail) : buildSheet5(liveDetail);
     const blob = new Blob([toDxf(built)], { type: "application/dxf" });
@@ -361,8 +368,14 @@ function App() {
             <span className={`audit-chip ${verdict.count === 0 ? "ok" : "bad"}`}>
               {verdict.count === 0 ? "audit clean" : `${verdict.count} audit issue(s)`}
             </span>
-            <button className="button button-outline" onClick={downloadLocalDxf} type="button">Export this sheet (DXF)</button>
-            <a className="button button-dark" href="/api/template?template_key=simple_12m">Download template</a>
+            {hasLocalDxf ? (
+              <button className="button button-outline" onClick={downloadLocalDxf} type="button">Export this sheet (DXF)</button>
+            ) : <span className="sheet-chip">Overview preview only</span>}
+            {backend === "online" ? (
+              <a className="button button-dark" href="/api/template?template_key=simple_12m">Download template</a>
+            ) : (
+              <a className="button button-dark" href="/samples/sample_input.xlsx" download>Download sample workbook</a>
+            )}
           </div>
         </header>
 
@@ -714,10 +727,12 @@ function App() {
                       <span>Excel .xlsx or .xls · optional for the local detail sheets</span>
                       <input type="file" accept=".xlsx,.xls" onChange={onFileChange} />
                     </label>
-                    <button className="button button-primary" disabled={busy} type="submit">
+                    <button className="button button-primary" disabled={busy || backend === "demo"} type="submit">
                       {busy ? "Generating…" : "Generate via Python engine"} <span>→</span>
                     </button>
-                    <p className="notice" role="status">{notice}</p>
+                    <p className="notice" role="status">
+                      {backend === "demo" ? "Live generation is unavailable in preview mode. Use the local DXF or catalogue below." : notice}
+                    </p>
                   </form>
 
                   <div className="panel-heading compact">
@@ -738,7 +753,9 @@ function App() {
                     {generated.length === 0 && (
                       <p className="notice">No engine output yet — pick a format in the <strong>Format &amp; variants</strong> dock and generate.</p>
                     )}
-                    <button className="button button-outline" onClick={downloadLocalDxf} type="button">Download local DXF</button>
+                    {hasLocalDxf ? (
+                      <button className="button button-outline" onClick={downloadLocalDxf} type="button">Download local DXF</button>
+                    ) : <p>Local DXF is available for Sheets 04 and 05. Select either sheet to download its drawing.</p>}
                     <a className="button button-outline" href="/bridge-catalogue-11.pdf" target="_blank" rel="noreferrer">Open 11-bridge PDF catalogue ↗</a>
                     <a className="button button-outline" href="/samples/sample_input.xlsx" download>Download sample workbook</a>
                   </div>
@@ -759,6 +776,7 @@ function WorkflowRoot() {
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
-  return route.startsWith("#workspace") ? <><a className="workflow-back" href="#home">← Drawing selection & manual</a><App /></> : <WorkflowLanding />;
+  const openWorkspace = route === "#workspace" || (!route && /^\/app\/?$/.test(window.location.pathname));
+  return openWorkspace ? <><a className="workflow-back" href="#home">← Drawing selection & manual</a><App /></> : <WorkflowLanding />;
 }
 createRoot(document.getElementById("root")!).render(<WorkflowRoot />);

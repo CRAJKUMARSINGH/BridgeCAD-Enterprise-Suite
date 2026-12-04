@@ -41,7 +41,8 @@ const devHealthStub = (): Plugin => ({
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "VITE_");
   return {
-  base: "./",
+  // Netlify serves this HTML at nested URLs through the SPA rewrite.
+  base: "/",
   plugins: [react(), skipTypeDeclarations(), ...(env.VITE_DEMO_HEALTH === "1" ? [devHealthStub()] : [])],
   server: {
     port: 5173,

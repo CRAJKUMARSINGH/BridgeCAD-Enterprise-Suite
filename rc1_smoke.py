@@ -131,25 +131,30 @@ except Exception as exc:
     fail("RC1-05 Infra DB", str(exc)[:80])
 
 # ── RC1-06 through RC1-10: E2E fixtures ──────────────────────────────────
-import subprocess, tempfile
-result = subprocess.run(
-    [sys.executable, "tests/e2e/run_e2e.py"],
-    capture_output=True, text=True, cwd=str(_SUITE),
-    timeout=600,
-)
-e2e_lines = (result.stdout + result.stderr).splitlines()
-pass_lines = [l for l in e2e_lines if "[PASS]" in l]
-fail_lines = [l for l in e2e_lines if "[FAIL]" in l]
-verdict    = "★ ACCEPTED ★" in (result.stdout + result.stderr)
-
-for l in pass_lines:
-    fid = l.strip().replace("[PASS]","").strip()
-    ok(f"RC1-E2E {fid}")
-for l in fail_lines:
-    fid = l.strip().replace("[FAIL]","").strip()
-    fail(f"RC1-E2E {fid}")
-if not pass_lines and not fail_lines:
-    fail("RC1-E2E", f"no output (rc={result.returncode})")
+import subprocess
+try:
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", "tests/e2e/run_e2e.py"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=str(_SUITE), timeout=600,
+    )
+except subprocess.TimeoutExpired as exc:
+    captured = (exc.stdout or b"") + (exc.stderr or b"")
+    tail = "\n".join(captured.decode("utf-8", errors="replace").splitlines()[-12:])
+    fail("RC1-E2E runner", f"timed out after {exc.timeout}s\n{tail}")
+else:
+    e2e_lines = (result.stdout + "\n" + result.stderr).splitlines()
+    pass_lines = [line.strip()[6:].strip() for line in e2e_lines if line.lstrip().startswith("[PASS]")]
+    fail_lines = [line.strip()[6:].strip() for line in e2e_lines if line.lstrip().startswith("[FAIL]")]
+    for label in pass_lines:
+        ok(f"RC1-E2E {label}")
+    for label in fail_lines:
+        fail(f"RC1-E2E {label}")
+    if result.returncode:
+        tail = "\n".join(e2e_lines[-12:])
+        fail("RC1-E2E runner", f"exit {result.returncode}\n{tail}")
+    elif not pass_lines and not fail_lines:
+        fail("RC1-E2E runner", "no fixture verdicts reported")
 
 # ── RC1-11: `bridgecad --version` ────────────────────────────────────────
 try:

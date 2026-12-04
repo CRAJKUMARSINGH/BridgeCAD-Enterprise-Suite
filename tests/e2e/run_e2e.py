@@ -11,9 +11,10 @@ Run:
 from __future__ import annotations
 
 import json
+import shutil
 import sys
+import time
 import zipfile
-import tempfile
 import traceback
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +33,20 @@ SEP = "=" * 72
 #: block — the DEF-3.2 scaffold failure mode — has fewer than this and must not
 #: ship silently. Complements the byte-size floor in E5.
 MIN_SHEET_ENTITIES = 20
+
+
+def _scratch_dir(fid: str) -> Path:
+    """Fresh per-fixture scratch dir under the gitignored ``tests/e2e/output``.
+
+    ``%TEMP%`` on Windows is subject to cleaners/AV that have been observed to
+    remove freshly written ``.dxf`` files mid-suite; a suite-local directory
+    keeps the artifacts for debugging and avoids that interference.
+    """
+    d = Path(__file__).parent / "output" / "_run" / fid
+    if d.exists():
+        shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 # ---------------------------------------------------------------------------
@@ -389,21 +404,31 @@ def _run_fixture(fixture_path: Path) -> tuple[str, bool, list[str]]:
     try:
         import ezdxf
         from bridgecad_draw.booklet import generate_package
-        with tempfile.TemporaryDirectory() as td:
-            sheets = generate_package(project, Path(td), prefix=fid)
-            total_kb = sum(s.stat().st_size for s in sheets) // 1024
-            if len(sheets) < expected["dxf_sheets"]:
-                errors.append(f"dxf_sheets={len(sheets)} < {expected['dxf_sheets']}")
-            if total_kb < expected["dxf_total_kb_min"]:
-                errors.append(f"dxf_total={total_kb}KB < min {expected['dxf_total_kb_min']}KB")
-            # A scaffolded sheet (title block only) cannot ship: count real
-            # modelspace entities per sheet, not just bytes.
-            for s in sheets:
-                n = len(list(ezdxf.readfile(str(s)).modelspace()))
-                if n < MIN_SHEET_ENTITIES:
-                    errors.append(
-                        f"{s.name}: only {n} entities (< {MIN_SHEET_ENTITIES}) — scaffold sheet"
-                    )
+        td = _scratch_dir(fid)
+        sheets = generate_package(project, td, prefix=fid)
+        if len(sheets) < expected["dxf_sheets"]:
+            errors.append(f"dxf_sheets={len(sheets)} < {expected['dxf_sheets']}")
+        # Retry stat+read together: an AV/indexer can briefly hide a
+        # just-written file before it is declared missing.
+        total_kb = 0
+        for s in sheets:
+            for attempt in range(4):
+                try:
+                    size = s.stat().st_size
+                    n = len(list(ezdxf.readfile(str(s)).modelspace()))
+                    break
+                except FileNotFoundError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(0.3)
+            total_kb += size
+            if n < MIN_SHEET_ENTITIES:
+                errors.append(
+                    f"{s.name}: only {n} entities (< {MIN_SHEET_ENTITIES}) — scaffold sheet"
+                )
+        total_kb //= 1024
+        if total_kb < expected["dxf_total_kb_min"]:
+            errors.append(f"dxf_total={total_kb}KB < min {expected['dxf_total_kb_min']}KB")
     except Exception as exc:
         errors.append(f"DXF gen failed: {exc}"); traceback.print_exc()
 
@@ -422,16 +447,16 @@ def _run_fixture(fixture_path: Path) -> tuple[str, bool, list[str]]:
     # E7 — ZIP bundle contents
     try:
         from bridgecad_export.orchestrator import export_all
-        with tempfile.TemporaryDirectory() as td:
-            bundle = export_all(project, Path(td), prefix=fid)
-            with zipfile.ZipFile(bundle) as zf:
-                entries = zf.namelist()
-            if expected["zip_has_manifest"] and not any("manifest.json" in e for e in entries):
-                errors.append("ZIP missing manifest.json")
-            if expected["zip_has_dxf"] and not any(e.endswith(".dxf") for e in entries):
-                errors.append("ZIP missing .dxf files")
-            if expected["zip_has_xlsx"] and not any(e.endswith(".xlsx") for e in entries):
-                errors.append("ZIP missing .xlsx file")
+        td = _scratch_dir(f"{fid}_export")
+        bundle = export_all(project, td, prefix=fid)
+        with zipfile.ZipFile(bundle) as zf:
+            entries = zf.namelist()
+        if expected["zip_has_manifest"] and not any("manifest.json" in e for e in entries):
+            errors.append("ZIP missing manifest.json")
+        if expected["zip_has_dxf"] and not any(e.endswith(".dxf") for e in entries):
+            errors.append("ZIP missing .dxf files")
+        if expected["zip_has_xlsx"] and not any(e.endswith(".xlsx") for e in entries):
+            errors.append("ZIP missing .xlsx file")
     except Exception as exc:
         errors.append(f"Export failed: {exc}"); traceback.print_exc()
 

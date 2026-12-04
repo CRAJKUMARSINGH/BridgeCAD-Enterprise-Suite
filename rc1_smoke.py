@@ -46,6 +46,25 @@ skipped: list[str] = []
 #: on an environment that chose not to install an optional extra.
 INFRA_EXTRAS = {"sqlalchemy", "alembic", "redis", "boto3", "structlog", "arq"}
 
+#: Top-level modules provided only by optional extras (``[api]``, ``[infra]``,
+#: ``[ui]``, ``[ai]``, ``[ifc]``, ``[refs]`` …). A ModuleNotFoundError naming
+#: one of these is an environment choice, not a product defect — the check is
+#: skipped, matching the RC1-05 treatment.
+OPTIONAL_MODULES = INFRA_EXTRAS | {
+    "fastapi", "uvicorn", "multipart", "pydantic",
+    "streamlit", "scipy", "numpy", "ifcopenshell",
+    "pdfplumber", "pypdf", "pytesseract", "pypdfium2",
+    "cairosvg", "fitz", "PIL",
+}
+
+
+def _missing_optional(exc: BaseException) -> str | None:
+    """Return the absent optional module's top-level name, or None."""
+    if not isinstance(exc, ModuleNotFoundError):
+        return None
+    top = (exc.name or "").split(".")[0]
+    return top if top in OPTIONAL_MODULES else None
+
 def ok(label, detail=""):
     msg = f"{PASS} {label}" + (f"  ({detail})" if detail else "")
     print(msg); results.append((label, True))
@@ -68,16 +87,27 @@ PACKAGES = ["bridgecad_core","bridgecad_io","bridgecad_draw","bridgecad_bill",
             "bridgecad_qa","bridgecad_export","bridgecad_plugins",
             "bridgecad_ai","bridgecad_infra"]
 wrong = []
+unverified: list[str] = []
 for pkg in PACKAGES:
     try:
         mod = importlib.import_module(pkg)
         v   = getattr(mod, "__version__", None)
         if v != RC1:
             wrong.append(f"{pkg}={v!r}")
+    except ModuleNotFoundError as exc:
+        opt = _missing_optional(exc)
+        if opt:
+            unverified.append(f"{pkg} (missing optional {opt!r})")
+        else:
+            wrong.append(f"{pkg}=IMPORT_ERROR({exc})")
     except Exception as exc:
         wrong.append(f"{pkg}=IMPORT_ERROR({exc})")
 if wrong:
     fail("RC1-01 version strings", "; ".join(wrong))
+elif unverified:
+    skip("RC1-01 version strings",
+         f"{len(PACKAGES) - len(unverified)}/{len(PACKAGES)} verified; "
+         + "; ".join(unverified))
 else:
     ok("RC1-01 version strings", f"all {len(PACKAGES)} packages == {RC1!r}")
 
@@ -102,6 +132,12 @@ try:
         ok("RC1-03 FastAPI version", f"__version__={api_ver!r}")
     else:
         fail("RC1-03 FastAPI version", f"got {api_ver!r}")
+except ModuleNotFoundError as exc:
+    opt = _missing_optional(exc)
+    if opt:
+        skip("RC1-03 FastAPI version", f"api extra not installed (missing {opt!r})")
+    else:
+        fail("RC1-03 FastAPI version", str(exc)[:80])
 except Exception as exc:
     fail("RC1-03 FastAPI version", str(exc)[:80])
 

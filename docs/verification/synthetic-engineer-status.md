@@ -70,13 +70,32 @@ all 7 tests in the visual module passed. The targeted post-change run passed
   applicable hydraulic input provenance still require a strict export path.
   The 453-case baseline remains the source of the original occurrence counts.
 
+## Strict CLI export and regression follow-up
+
+- `bridgecad-cli export all WORKBOOK --strict-inputs` checks width and
+  applicable design discharge before workbook defaults. The legacy reader
+  remains available for preview. The strict CLI rejected all 51 blank-width
+  and 52 blank-discharge submissions, with zero ZIPs across those 103
+  selective replays. The focused reconciliation and strict-input run reported
+  `4 passed in 64.90s (0:01:04)`.
+- The production Sheet 2 DXF check measured the 5.3 m HFL-LWL separation and
+  pier centres at 12 m and 30 m for unequal spans. Pytest reported
+  1 passed in 238.73s (0:03:58). Sheet 2 retains scaffold status.
+- End-to-end cell provenance still needs a persisted record, and strict
+  export still needs Streamlit and API entry points.
+- The post-verdict drawing run reported
+  `1 failed, 466 passed, 2 skipped, 5 xfailed, 4 warnings in 775.40s (0:12:55)`.
+  Sheet 1 took 4.39 s against its 4 s budget. An isolated recheck also
+  exceeded the budget. Both live and fixture-backed Streamlit AppTest replays
+  timed out. Bundle manifest verification passed independently.
+
 ## Rectification plan
 
 | Priority | Finding and root cause | Concrete action | State |
 | --- | --- | --- | --- |
 | Blocker | The export specification declares scaffold sheets in generated packages. File integrity demonstrates that a DXF can be read while the declared content gaps still apply. | Promote each declared sheet only after its applicable geometry and required-content gates pass against approved references. Keep the existing review label and add a per-sheet release verdict to the product UI. | Open for geometry and promotion. Per-sheet review verdicts now appear in the ZIP and Streamlit. |
 | Blocker | Baseline package postprocessing substituted 1:100 for automatically scaled sheets and applied one factor to mixed-scale or schematic sheets. The measured dimension annotation then disagreed with the geometry. | Use the exact single-scale title-block caption for the native conversion. Retain authored labels on mixed-scale and schematic sheets pending dimension-level scale metadata. Verify the scale on replayed plan exports. | Fixed in this run |
-| Blocker | The workbook reader strips blank fields and injects a 7.50 m carriageway width and a default hydraulic discharge before rules run. The processed project no longer identifies the missing submitted values. | Preserve cell provenance and add a strict final-export path that withholds work when essential geometry or applicable hydraulics are absent. Retain legacy workbook import as an explicitly flagged preview. | Open |
+| Blocker | The workbook reader strips blank fields and injects a 7.50 m carriageway width and a default hydraulic discharge before rules run. The processed project no longer identifies the missing submitted values. | Preserve cell provenance and add a strict final-export path that withholds work when essential geometry or applicable hydraulics are absent. Retain legacy workbook import as an explicitly flagged preview. | Strict CLI guard verified. Full provenance and UI/API enforcement remain open. |
 | High | Selection and geometry could carry conflicting span counts through workbook import. | Reject conflicting submissions at the shared workbook boundary, identify both cell references, and withhold the export. Regression tests cover both ordering directions. | Fixed for canonical workbooks. Baseline replay 30 conflicts exported → 0. |
 | High | The BOQ processor requests positive quantities under item codes with no matching seeded rate. The suite observes 301.6 and 510.1 across families and foundation-dependent gaps such as 1801.7, 1810.1 and 1810.2. | Reconcile processor codes with the supported schedule by scope, unit, concrete grade and pavement thickness. Keep unmatched rows explicitly unpriced. Establish the source and date of each adopted rate. | Open |
 | High | The concrete grade-to-item table in the processor disagrees with the bundled rate metadata. For example, the processor maps M30 to 1701.4 and the bundled catalogue describes that item as M35. | Use a grade-keyed catalogue mapping with exact metadata checks and an explicit unavailable-grade path. Verify estimate changes against a reviewed rate and quantity fixture. | Open |
